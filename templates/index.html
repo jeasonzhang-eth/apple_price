@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apple Price Comparison</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Apple Price Comparison</h1>
+            <p class="subtitle">Compare Apple product prices across countries</p>
+        </header>
+
+        <form method="get" action="/" class="controls">
+            <div class="category-tabs">
+                {% for key, path in categories.items() %}
+                <button type="submit" name="category" value="{{ key }}"
+                        class="tab {% if key == current_category %}active{% endif %}">
+                    {{ key | capitalize }}
+                </button>
+                {% endfor %}
+            </div>
+
+            <div class="region-filters">
+                <span class="filter-label">Regions:</span>
+                {% for key, region in regions.items() %}
+                <label class="region-checkbox">
+                    <input type="checkbox" name="regions" value="{{ key }}"
+                           {% if key in selected_regions %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    {{ region.name }}
+                </label>
+                {% endfor %}
+            </div>
+
+            <div class="currency-selector">
+                <span class="filter-label">Convert to:</span>
+                <select name="target" onchange="this.form.submit()">
+                    {% for cur in all_currencies %}
+                    <option value="{{ cur }}" {% if cur == target_currency %}selected{% endif %}>{{ cur }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            {% for key in selected_regions %}
+            <input type="hidden" name="regions" value="{{ key }}" disabled>
+            {% endfor %}
+        </form>
+
+        <div class="status-bar">
+            <div class="status-text">
+                {% if scraping %}
+                <span class="status-scraping" id="status-text">Scraping in progress...</span>
+                {% elif last_update %}
+                <span class="status-updated" id="status-text">Last updated: {{ last_update }}</span>
+                {% else %}
+                <span class="status-empty" id="status-text">No data yet</span>
+                {% endif %}
+            </div>
+            <form method="post" action="/refresh" class="refresh-form">
+                <input type="hidden" name="category" value="{{ current_category }}">
+                <button type="submit" class="refresh-btn" id="refresh-btn" {% if scraping %}disabled{% endif %}>
+                    Refresh Data
+                </button>
+            </form>
+        </div>
+        <div class="progress-container" id="progress-container" style="{% if not scraping %}display:none{% endif %}">
+            <div class="progress-bar-track">
+                <div class="progress-bar-fill" id="progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="progress-detail" id="progress-detail"></div>
+        </div>
+
+        {% if errors %}
+        <div class="errors">
+            <strong>Some regions failed to load:</strong>
+            <ul>
+                {% for err in errors %}
+                <li>{{ err }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% if comparison %}
+        {% set bto_count = comparison | selectattr('source', 'equalto', 'bto') | list | length %}
+        <p class="result-count">{{ comparison | length }} variants found{% if bto_count > 0 %}, including {{ bto_count }} from <span class="bto-badge">BTO</span>{% endif %}</p>
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th class="product-col">Product</th>
+                        {% for key in selected_regions %}
+                        {% if key in regions %}
+                        <th>
+                            <div class="region-header">
+                                <span class="region-name">{{ regions[key].name }}</span>
+                                <span class="region-currency">{{ regions[key].currency }}</span>
+                            </div>
+                        </th>
+                        {% endif %}
+                        {% endfor %}
+                        <th class="best-col">Cheapest</th>
+                        <th class="savings-col">Savings</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in grouped_rows %}
+                    {% if item.type == "header" %}
+                    <tr class="group-header level-{{ item.level }}">
+                        <td colspan="{{ total_cols }}">{{ item.label }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td class="product-name indent-{{ item.indent }}">{{ item.display_name }}{% if item.row.source == 'bto' %} <span class="bto-badge">BTO</span>{% endif %}</td>
+                        {% for key in selected_regions %}
+                        {% if key in regions %}
+                        <td class="price-cell {% if key == item.row.cheapest_region %}cheapest{% endif %}">
+                            {% if key in item.row.prices %}
+                            {% if item.row.prices[key].currency != target_currency %}
+                            <div class="price-local">
+                                {{ item.row.prices[key].currency }} {{ "{:,.0f}".format(item.row.prices[key].local) }}
+                            </div>
+                            {% endif %}
+                            <div class="price-converted">
+                                {{ target_currency }} {{ "{:,.0f}".format(item.row.prices[key].converted) }}
+                            </div>
+                            {% else %}
+                            <span class="na">-</span>
+                            {% endif %}
+                        </td>
+                        {% endif %}
+                        {% endfor %}
+                        <td class="best-region">
+                            {% if item.row.cheapest_region %}
+                            {{ regions[item.row.cheapest_region].name }}
+                            {% endif %}
+                        </td>
+                        <td class="savings {% if item.row.savings > 0 %}has-savings{% endif %}">
+                            {% if item.row.savings > 0 %}
+                            {{ target_currency }} {{ "{:,.0f}".format(item.row.savings) }}
+                            {% else %}
+                            -
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif scraping %}
+        <div class="empty-state">
+            <p>Data is being scraped for the first time. Please wait a few minutes and refresh the page.</p>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <p>No products found. Try clicking "Refresh Data" or selecting different regions.</p>
+        </div>
+        {% endif %}
+
+        <footer>
+            <p>Exchange rates from <a href="https://frankfurter.app" target="_blank">Frankfurter.app</a> (ECB data).
+               Prices scraped from Apple official stores. For reference only.</p>
+        </footer>
+    </div>
+    <script>
+    (function() {
+        var container = document.getElementById('progress-container');
+        var fill = document.getElementById('progress-fill');
+        var detail = document.getElementById('progress-detail');
+        var statusText = document.getElementById('status-text');
+        var refreshBtn = document.getElementById('refresh-btn');
+        var timer = null;
+        var wasRunning = {{ 'true' if scraping else 'false' }};
+
+        function poll() {
+            fetch('/scrape-progress')
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    if (d.running) {
+                        wasRunning = true;
+                        container.style.display = '';
+                        refreshBtn.disabled = true;
+                        var pct = d.total > 0 ? Math.round(d.completed / d.total * 100) : 0;
+                        fill.style.width = pct + '%';
+                        var msg = d.completed + '/' + d.total + ' tasks';
+                        if (d.errors > 0) msg += '  (' + d.errors + ' errors)';
+                        detail.textContent = msg;
+                        statusText.className = 'status-scraping';
+                        statusText.textContent = 'Scraping... ' + pct + '%';
+                    } else {
+                        fill.style.width = '100%';
+                        if (wasRunning) {
+                            // scrape just finished, reload to show new data
+                            clearInterval(timer);
+                            location.reload();
+                        } else {
+                            container.style.display = 'none';
+                        }
+                    }
+                })
+                .catch(function() {});
+        }
+
+        if (wasRunning) { poll(); }
+        timer = setInterval(poll, 2000);
+    })();
+    </script>
+</body>
+</html>
