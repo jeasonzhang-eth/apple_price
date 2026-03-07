@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from config import MAX_SCRAPE_WORKERS, PRODUCT_CATEGORIES
-from db import init_db, is_data_stale, log_scrape_error, save_products
+from db import is_data_stale, log_scrape_error, save_products, sync_to_turso
 from scraper.apple_scraper import scrape_category_variants
 from scraper.regions import REGIONS
 
@@ -100,6 +100,13 @@ def scrape_all() -> dict[str, str]:
     finally:
         elapsed = time.time() - start_time
         logger.info("Scrape complete in %.1fs (%d errors)", elapsed, len(errors))
+
+        # Sync local DB → Turso cloud in one batch
+        try:
+            sync_to_turso()
+        except Exception as e:
+            logger.error("Failed to sync to Turso: %s", e)
+
         _scraping = False
         with _progress_lock:
             _progress = {
@@ -127,10 +134,8 @@ def _scrape_loop():
 def start_background_scraper():
     """Start the background scraper thread.
 
-    Initializes DB and triggers immediate scrape if data is stale.
+    Triggers immediate scrape if data is stale.
     """
-    init_db()
-
     if is_data_stale():
         logger.info("Data is stale or missing, triggering immediate scrape...")
         thread = threading.Thread(target=scrape_all, daemon=True)

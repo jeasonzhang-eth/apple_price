@@ -3,14 +3,16 @@
 import datetime
 import logging
 import os
-import threading
 
-from flask import Flask, jsonify, redirect, render_template, request, url_for
+from dotenv import load_dotenv
 
-from background_scraper import get_scrape_progress, is_scraping, scrape_all, start_background_scraper
+load_dotenv()
+
+from flask import Flask, jsonify, render_template, request
+
 from config import PRODUCT_CATEGORIES
 from currency.converter import convert_price, get_exchange_rates
-from db import get_last_update, get_products, get_scrape_stats
+from db import IS_CLOUD, get_last_update, get_products, get_scrape_stats, init_db
 from product_hierarchy import build_grouped_rows
 from scraper.regions import REGIONS
 
@@ -39,7 +41,7 @@ def index():
                  "GBP": 0.75, "AUD": 1.42, "SGD": 1.28, "EUR": 0.86,
                  "THB": 31.7, "VND": 26100.0}
 
-    # Read products from SQLite
+    # Read products from DB
     products = get_products(category, selected_regions)
 
     # Build region_data from DB results
@@ -122,14 +124,7 @@ def index():
         rates=rates,
         errors=[],
         last_update=last_update_str,
-        scraping=is_scraping(),
     )
-
-
-@app.route("/scrape-progress")
-def scrape_progress():
-    """Return current scrape progress as JSON."""
-    return jsonify(get_scrape_progress())
 
 
 @app.route("/scrape-stats")
@@ -139,25 +134,12 @@ def scrape_stats():
     return jsonify(stats)
 
 
-@app.route("/refresh", methods=["POST"])
-def refresh():
-    """Manually trigger a background scrape."""
-    if not is_scraping():
-        thread = threading.Thread(target=scrape_all, daemon=True)
-        thread.start()
-    category = request.form.get("category", "iphone")
-    return redirect(url_for("index", category=category))
-
-
 logging.basicConfig(level=logging.INFO)
 
-# Start background scraper:
-# - In debug mode: only in reloader child process
-# - In production (gunicorn): always start
-debug = os.environ.get("FLASK_DEBUG", "1") == "1"
-if not debug or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
-    start_background_scraper()
+# Initialize database tables
+init_db()
 
 if __name__ == "__main__":
+    debug = os.environ.get("FLASK_DEBUG", "1") == "1"
     port = int(os.environ.get("PORT", 5001))
     app.run(debug=debug, port=port)

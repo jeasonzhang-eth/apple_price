@@ -51,26 +51,12 @@
 
         <div class="status-bar">
             <div class="status-text">
-                {% if scraping %}
-                <span class="status-scraping" id="status-text">Scraping in progress...</span>
-                {% elif last_update %}
-                <span class="status-updated" id="status-text">Last updated: {{ last_update }}</span>
+                {% if last_update %}
+                <span class="status-updated">Last updated: {{ last_update }}</span>
                 {% else %}
-                <span class="status-empty" id="status-text">No data yet</span>
+                <span class="status-empty">No data yet</span>
                 {% endif %}
             </div>
-            <form method="post" action="/refresh" class="refresh-form">
-                <input type="hidden" name="category" value="{{ current_category }}">
-                <button type="submit" class="refresh-btn" id="refresh-btn" {% if scraping %}disabled{% endif %}>
-                    Refresh Data
-                </button>
-            </form>
-        </div>
-        <div class="progress-container" id="progress-container" style="{% if not scraping %}display:none{% endif %}">
-            <div class="progress-bar-track">
-                <div class="progress-bar-fill" id="progress-fill" style="width: 0%"></div>
-            </div>
-            <div class="progress-detail" id="progress-detail"></div>
         </div>
 
         {% if errors %}
@@ -151,13 +137,9 @@
                 </tbody>
             </table>
         </div>
-        {% elif scraping %}
-        <div class="empty-state">
-            <p>Data is being scraped for the first time. Please wait a few minutes and refresh the page.</p>
-        </div>
         {% else %}
         <div class="empty-state">
-            <p>No products found. Try clicking "Refresh Data" or selecting different regions.</p>
+            <p>No products found. Try selecting different regions.</p>
         </div>
         {% endif %}
 
@@ -166,48 +148,5 @@
                Prices scraped from Apple official stores. For reference only.</p>
         </footer>
     </div>
-    <script>
-    (function() {
-        var container = document.getElementById('progress-container');
-        var fill = document.getElementById('progress-fill');
-        var detail = document.getElementById('progress-detail');
-        var statusText = document.getElementById('status-text');
-        var refreshBtn = document.getElementById('refresh-btn');
-        var timer = null;
-        var wasRunning = {{ 'true' if scraping else 'false' }};
-
-        function poll() {
-            fetch('/scrape-progress')
-                .then(function(r) { return r.json(); })
-                .then(function(d) {
-                    if (d.running) {
-                        wasRunning = true;
-                        container.style.display = '';
-                        refreshBtn.disabled = true;
-                        var pct = d.total > 0 ? Math.round(d.completed / d.total * 100) : 0;
-                        fill.style.width = pct + '%';
-                        var msg = d.completed + '/' + d.total + ' tasks';
-                        if (d.errors > 0) msg += '  (' + d.errors + ' errors)';
-                        detail.textContent = msg;
-                        statusText.className = 'status-scraping';
-                        statusText.textContent = 'Scraping... ' + pct + '%';
-                    } else {
-                        fill.style.width = '100%';
-                        if (wasRunning) {
-                            // scrape just finished, reload to show new data
-                            clearInterval(timer);
-                            location.reload();
-                        } else {
-                            container.style.display = 'none';
-                        }
-                    }
-                })
-                .catch(function() {});
-        }
-
-        if (wasRunning) { poll(); }
-        timer = setInterval(poll, 2000);
-    })();
-    </script>
 </body>
 </html>
