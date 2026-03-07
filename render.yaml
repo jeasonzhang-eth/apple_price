@@ -4,12 +4,6 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /
-    disk:
-      name: data
-      mountPath: /app/data
-      sizeGB: 1
     envVars:
-      - key: DATABASE_PATH
-        value: /app/data/prices.db
       - key: FLASK_DEBUG
         value: "0"
